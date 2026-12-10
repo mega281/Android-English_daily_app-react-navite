@@ -1,0 +1,220 @@
+================================================================================
+BÁO CÁO PHÂN TÍCH KIẾN TRÚC FRONTEND (english-daily-frontend-android)
+Trọng tâm: thư mục context/ — đối chiếu nguyên tắc "CONTENT và PROGRESS tách riêng"
+Phạm vi: chỉ PHÂN TÍCH, không sửa code.
+Nguồn đối chiếu: testDB/content_db.ts, testDB/user_db.ts (schema đã chốt),
+data/*.ts (mirror content), app/_layout.tsx, app/(tabs)/*, constants/auth.ts
+================================================================================
+
+--------------------------------------------------------------------------------
+A. KIẾN TRÚC HIỆN TẠI
+--------------------------------------------------------------------------------
+
+Phân lớp dự kiến đã thống nhất:
+  - CONTENT  : data/*.ts  (mirror của testDB/content_db.ts) — dữ liệu thuần,
+               KHÔNG chứa thông tin user/progress.
+  - PROGRESS : context/*-progress — mirror của testDB/user_db.ts — in-memory,
+               KHÔNG persistence, giữ nguyên interface khi thay bằng API call.
+  - REFERENCE: testDB/*.ts — mongoose schema đã chốt cho backend (excluded
+               khỏi tsconfig.json, chỉ mang tính tài liệu).
+
+Provider tree thực tế (app/_layout.tsx dòng 26–30):
+  AuthProvider
+    └ PracticeProgressProvider   (mirror ListeningProgress)
+        └ VocabularyProvider     (mirror VocabularyProgress + content helpers)
+            └ GrammarProgressProvider   (mirror GrammarProgress)
+                └ SentenceProgressProvider (mirror SentenceProgress)
+
+Mức độ tuân thủ theo từng model đã chốt:
+  VocabularyProgress  -> context/vocabulary-context.tsx        (LECH: tên + trộn content)
+  GrammarProgress     -> context/grammar-progress-context.tsx  (OK)
+  SentenceProgress    -> context/sentence-progress-context.tsx (OK)
+  ListeningProgress   -> context/practice-progress-context.tsx (LECH: tên sai tầng)
+  SpeakingProgress    -> KHÔNG TỒN TẠI mirror nào ở frontend   (THIẾU)
+  User                -> context/auth-context.tsx (in-memory, chưa map sang schema)
+
+--------------------------------------------------------------------------------
+B. NGUYÊN TẮC ĐÃ THỐNG NHẤT (đối chiếu)
+--------------------------------------------------------------------------------
+ 1. Content và Progress tách riêng (data ownership 2 chiều).
+ 2. Content model KHÔNG chứa progress; progress KHÔNG nhúng content.
+ 3. Mirror giữ nguyên interface để khi có backend chỉ thay internals.
+ 4. ListeningProgress.results[].answer lưu TEXT (String), không lưu index.
+ 5. SpeakingProgress chỉ lưu score {average, pronunciation, grammar,
+    fluency, vocabulary}.
+ 6. Speaking content không lưu recording.
+ 7. User dùng Google-only auth, có googleId.
+
+--------------------------------------------------------------------------------
+C. CÁC ĐIỂM CHƯA CHÍNH XÁC VỀ THIẾT KẾ & KIẾN TRÚC
+--------------------------------------------------------------------------------
+
+[C1] NGHIÊM TRỌNG — auth-context.tsx đọc cấu hình qua process.env
+     (NGUYÊN NHÂN idToken = null) + nguồn cấu hình bị bypass
+     File : context/auth-context.tsx (dòng 13–19, 56–65, 130–136, 160, 168)
+     Hiện trạng:
+       - Dòng 13–16: import từ '@/constants/auth' bị COMMENT OUT.
+       - Dòng 18–19: thay bằng
+           const GOOGLE_ANDROID_CLIENT_ID = process.env.GOOGLE_ANDROID_CLIENT_ID;
+           const GOOGLE_WEB_CLIENT_ID    = process.env.GOOGLE_WEB_CLIENT_ID;
+     Vấn đề:
+       (1) Expo SDK 54 chỉ inline biến env có prefix EXPO_PUBLIC_ vào bundle
+           client. process.env.GOOGLE_WEB_CLIENT_ID (không prefix) sẽ là
+           undefined lúc runtime → buildConfigureOptions() trả {} →
+           webClientId KHÔNG được configure → Google không trả idToken.
+           => Đây chính là nguyên nhân lỗi "idToken: null" đã quan sát.
+       (2) constants/auth.ts vẫn tồn tại và ĐÃ CÓ ĐỦ 2 client ID (dòng 17–18,
+           web client: 132656962622-vo3s1ems5cqajrb4vqckg0gp3dp31rbl...).
+           Nguồn cấu hình đúng tồn tại nhưng bị bỏ qua — 2 nguồn sự thật
+           mâu thuẫn nhau.
+       (3) Thông báo lỗi dòng 130–136 ("Add your Google client IDs in
+           constants/auth.ts") đã STALE: giá trị thực tế có sẵn trong file đó.
+       (4) GOOGLE_ANDROID_CLIENT_ID được đọc nhưng không dùng trong
+           configure() (dead variable) — Android client tự resolve qua
+           package name + SHA-1 như comment trong constants/auth.ts đã ghi.
+       (5) Dòng 160 & 168: console.log toàn bộ signInResponse + idToken —
+           token nhạy cảm bị in ra console (rò rỉ log).
+     Kết luận: vi phạm nguyên tắc "1 nguồn sự thật" cho cấu hình và làm hỏng
+     luồng idToken. Phải quay lại import '@/constants/auth' hoặc dùng biến
+     EXPO_PUBLIC_* (đổi tên biến env), không dùng process.env trần.
+
+[C2] NGHIÊM TRỌNG — vocabulary-context.tsx: tên như content nhưng thực chất
+     là PROGRESS, và trộn content logic vào file progress
+     File : context/vocabulary-context.tsx
+     Hiện trạng:
+       - State chính là mirror VocabularyProgress: learnedVocabularyIds,
+         markAsLearned (dòng 40–48); comment đầu file cũng ghi rõ
+         "Mirror của: testDB/user_db.ts → VocabularyProgress".
+       - Nhưng file đặt tên vocabulary-context.tsx, hook useVocabulary() —
+         không theo chuẩn *-progress-context của grammar/sentence.
+       - Dòng 106–142 chứa 2 hàm CONTENT thuần túy: sortLearnedLast(),
+         getTopicVocabulary() (lọc/sắp xếp danh sách từ vựng theo topic).
+     Vấn đề so với nguyên tắc "content/progress tách riêng":
+       - Một file context vừa là progress store vừa là content query layer.
+         Grammar/sentence thì content helper KHÔNG nằm trong context —
+         tiêu chuẩn nội bộ không đồng nhất.
+       - Tên hook useVocabulary gây hiểu nhầm: learn/index.tsx (dòng 20–23)
+         gọi useVocabulary() để lấy learnedCount/totalCount — dùng progress
+         hook nhưng đọc như content hook; topic/[topicId].tsx (dòng 20–23)
+         phải import getTopicVocabulary từ context progress.
+       - Khi chuyển backend: file này phải tách làm 2 (progress context +
+         content helper) mới thay internals được sạch.
+     API không đồng nhất giữa 3 progress mirror:
+       - useVocabulary: learnedVocabularyIds, isLearned, markAsLearned,
+         learnedCount, unlearnedCount, totalCount, progress
+       - useGrammarProgress / useSentenceProgress: chỉ
+         learnedXxxIds, learnedCount, isLearned, markAsLearned
+
+[C3] CAO — practice-progress-context.tsx: tên generic "Practice" nhưng bên
+     trong CHỈ có Listening; mirror SpeakingProgress THIẾU HOÀN TOÀN
+     File : context/practice-progress-context.tsx
+     Vấn đề:
+       (1) Tên PracticeProgress không ánh xạ tới model nào đã chốt ở backend
+           (backend là 2 model riêng: ListeningProgress + SpeakingProgress).
+           Tầng frontend lệch khỏi tầng dữ liệu đã thống nhất.
+       (2) Không tồn tại mirror SpeakingProgress ở bất kỳ đâu trong frontend:
+           - Không có context speaking-progress.
+           - app/(tabs)/practice/speaking.tsx KHÔNG import context progress
+             nào (chỉ import speakingData) — ghi âm xong chỉ phát lại local,
+             không lưu attempt/score.
+           - app/(tabs)/progress.tsx không có section Speaking.
+           - data/speaking.ts (dòng 6–7) ghi "score ... sẽ được backend lưu
+             vào SpeakingProgress khi có backend" — nhưng mirror giữ interface
+             (như grammar/sentence đã làm) thì chưa được dựng.
+       (3) ListeningAttempt (dòng 25–31) tự sinh id `${Date.now()}-...` và
+           createdAt là ISO string — schema đã chốt không có field này (dùng
+           timestamps của Mongoose). Chấp nhận cho mô phỏng local nhưng cần
+           mapping rõ khi sang backend.
+     Hệ quả: phạm vi "practice" mới phủ 1/2 so với thiết kế đã thống nhất.
+
+[C4] TRUNG BÌNH — 3/3 progress context kéo trực tiếp content data vào
+     progress layer
+     File : grammar-progress-context.tsx (dòng 10, 58–60),
+            sentence-progress-context.tsx (dòng 10, 58–60),
+            vocabulary-context.tsx (dòng 11, 55–59)
+     Vấn đề:
+       - Mỗi context import data content (grammarData/sentenceData/
+         vocabularyData) để validate/đếm id hợp lệ. Progress layer phụ thuộc
+         content layer theo cách lặp lại 3 lần thay vì một helper dùng chung.
+       - progress.tsx (dòng 48–85) LẠI tự đếm learned/remaining/percentage
+         bằng isLearned + content — trùng logic với learnedCount đã có trong
+         context (logic đếm tồn tại ở 2 nơi).
+       - Độ phức tạp đếm O(n×m) (filter/some) — không lỗi, nhưng khi backend
+         sẵn sàng các count sẽ do server tính (populate/join) nên chỗ này
+         phải viết lại; đặt chung 1 chỗ sẽ giảm chi phí chuyển đổi.
+
+[C5] TRUNG BÌNH — Id format lệch giữa frontend và schema đã chốt
+     File : data/*.ts (id dạng 'vocab_001', 'grammar_001'...),
+            testDB/content_db.ts, testDB/user_db.ts (ObjectId + ref)
+     Vấn đề: data/sentence.ts dùng vocabularyIds/grammarIds là chuỗi slug;
+     backend dùng ObjectId. Cần lớp mapping khi nối backend. Đã được comment
+     ghi nhận trong data/sentence.ts (dòng 5–6) — chấp nhận được nhưng là
+     rủi ro migration cần theo dõi.
+
+[C6] THẤP — topic 'c1' không bao giờ có nội dung
+     File : data/topic.ts (dòng 36), data/vocabulary.ts (dòng 6)
+     Vấn đề: VocabularyLevel chỉ có A1|A2|B1|B2 (enum testDB cũng vậy);
+     không từ vựng nào có group 'c1' → topic "C1 Vocabulary" luôn rỗng.
+     Hằng số điều hướng và schema content lệch nhau.
+
+[C7] THẤP — TTSVoice: field voiceId trong content không được tiêu thụ đúng
+     thiết kế
+     File : data/listening.ts (ListeningScriptLine.voiceId),
+            testDB/content_db.ts (listeningSchema.script[].voiceId → TTSVoice),
+            app/(tabs)/practice/listening.tsx (dòng 74–89, 126–131)
+     Vấn đề: thiết kế là mỗi dòng script chỉ định voiceId (null = voice mặc
+     định); thực tế listening.tsx bỏ qua voiceId, tự random voice tiếng Anh
+     từ thiết bị (Speech.getAvailableVoicesAsync). Không có nguồn TTSVoice
+     nào ở frontend (đúng rule "không thêm model mới") nhưng hành vi phát
+     âm hiện tại khác thiết kế đã chốt.
+
+[C8] THẤP — AuthUser (frontend) lệch nhẹ so với User schema đã chốt
+     File : context/auth-context.tsx (AuthUser, dòng 35–40),
+            testDB/user_db.ts (User, dòng 3–36)
+     Vấn đề: frontend dùng photo, backend chốt avatar (cần map); AuthUser.id
+     là Google sub (chuỗi Google ID) chứ chưa phải _id của User model; khi
+     nối backend cần map googleId → user record. Google-only auth: ĐÚNG.
+
+--------------------------------------------------------------------------------
+D. CÁC ĐIỂM ĐÚNG THIẾT KẾ (đã kiểm chứng, đối chiếu để cân bằng)
+--------------------------------------------------------------------------------
+  + Content schemas (data/*.ts) KHÔNG chứa bất kỳ field progress/user nào.
+  + Sentence reference Vocabulary & Grammar qua mảng id (rule #6).
+  + ListeningProgress.results[].answer là String; listening.tsx so sánh
+    TEXT option với answer, không so index (rule #7).
+  + SpeakingProgress chỉ có 5 trường score (rule #8) — schema testDB khớp.
+  + Speaking content không lưu recording; URI ghi âm chỉ là state local
+    tạm thời (rule #9).
+  + Listening.script[].voiceId ref TTSVoice, null = voice mặc định.
+  + testDB bị exclude khỏi tsconfig — đúng vai trò tài liệu tham chiếu.
+  + Auth guard declarative bằng <Redirect> (login/(tabs)) — đúng pattern
+    expo-router, tránh navigate trong useEffect.
+
+--------------------------------------------------------------------------------
+E. ĐỀ XUẤT ƯU TIÊN XỬ LÝ (khi được phép sửa)
+--------------------------------------------------------------------------------
+ 1. [C1] Khôi phục import '@/constants/auth' trong auth-context.tsx (hoặc
+    đổi env sang EXPO_PUBLIC_*) — sửa ngay, liên quan trực tiếp bug idToken.
+    Bỏ console.log token.
+ 2. [C3] Đổi practice-progress-context.tsx thành listening-progress-context
+    (đúng tên tầng), bổ sung speaking-progress-context (mirror rỗng,
+    interface sẵn sàng) + section Speaking ở progress.tsx.
+ 3. [C2] Đổi vocabulary-context.tsx thành vocabulary-progress-context.tsx,
+    hook useVocabularyProgress(); chuyển sortLearnedLast/getTopicVocabulary
+    sang lớp content (data/vocabulary.ts hoặc lib/).
+ 4. [C4] Gom logic đếm/validate id vào 1 helper dùng chung; progress.tsx
+    dùng lại thay vì tự đếm.
+ 5. [C6] Bỏ topic 'c1' hoặc mở rộng enum level cho nhất quán.
+ 6. [C5][C7][C8] Ghi chú mapping khi tích hợp backend (ObjectId, TTSVoice,
+    photo→avatar).
+
+--------------------------------------------------------------------------------
+F. KẾT LUẬN
+--------------------------------------------------------------------------------
+Phân lớp data/ (content) và context/*-progress (progress) về bản chất ĐÃ
+tách đúng như thống nhất — content sạch, progress không bị nhúng vào content.
+Các lệch tập trung ở TẦNG ĐẶT TÊN và RÌ RẠP TRÁCH NHIỆM trong context/:
+(1) vocabulary-context trộn progress + content helper; (2) practice-progress
+thực chất chỉ là listening và thiếu hoàn toàn mirror SpeakingProgress;
+(3) auth-context bypass nguồn cấu hình constants/auth.ts bằng process.env
+không có hiệu lực trong Expo — nguyên nhân trực tiếp khiến idToken trả về null.

@@ -1,0 +1,248 @@
+=====================================================================
+ENGLISH DAILY — BÁO CÁO XUNG ĐỘT
+File quy tắc : .clinerules/english-daily.md (33 mục)
+Đối chiếu với: app/, components/, constants/, context/, data/, testDB/,
+               package.json, .gitignore, tsconfig.json
+Ngày kiểm tra: 30/08/2026
+Ghi chú      : Báo cáo chỉ PHÂN TÍCH — chưa sửa bất kỳ code nào.
+               Mọi đề xuất cần bạn phê duyệt trước khi thực hiện (rule #2).
+=====================================================================
+
+CẬP NHẬT TRẠNG THÁI (30/08/2026)
+Bạn đã phê duyệt và TẤT CẢ 6 mục đã được xử lý trong code:
+- C1 (Option A) : testDB/content_db.ts — voiceId: default: null
+- C2 (Option B) : testDB/user_db.ts + context/practice-progress-context.tsx
+                  + app/(tabs)/practice/listening.tsx — answer lưu TEXT
+                  của option người dùng chọn (không phụ thuộc thứ tự)
+- C3            : constants/theme.ts (colors.overlay) + progress.tsx
+- C4            : .gitignore — thêm .env
+- C5            : testDB/user_db.ts (googleId) + data/user.ts (mirror)
+- C6            : repeat.tsx + speaking.tsx — useEffect unmount cleanup
+                  (latest-ref: Speech.stop / player.pause / recorder.stop
+                  guard isRecording / restore audio mode)
+Validate: npx tsc --noEmit = 0 lỗi; npx expo lint = sạch.
+Các phần C1–C6 và Phần III–V dưới đây GIỮ NGUYÊN làm hồ sơ phân tích gốc.
+
+KẾT LUẬN NHANH
+- Codebase TUÂN THỦ rules ở mức cao (chi tiết ở Phần III).
+- 4 xung đột thực sự cần xử lý: C1, C2, C3, C4.
+- 2 điểm sẽ trở thành xung đột khi viết backend: C5, C6 (gap).
+
+----------------------------------------------------------------------
+C1. [MỨC ĐỘ: CAO]
+    Listening.script.voiceId — schema bắt buộc có, data/frontend lại
+    cho phép null và bỏ qua hoàn toàn
+----------------------------------------------------------------------
+Quy tắc liên quan: #9 (Listening/TTS fallback), #10 (TTSVoice), #2, #31
+
+Bằng chứng:
+- testDB/content_db.ts → listeningSchema.script[].voiceId:
+    { type: ObjectId, ref: 'TTSVoice', required: true }
+- data/listening.ts (dòng 12–15): voiceId: string | null, chú thích
+  "null = dùng voice mặc định của thiết bị"; cả 5 bài đều = null.
+- data/tts-voice.ts: chỉ có type, KHÔNG có bản ghi voice nào.
+- app/(tabs)/practice/listening.tsx (~dòng 135) và repeat.tsx (~166):
+  Speech.speak(...) dùng voice NGẪU NHIÊN của thiết bị (randomVoice),
+  hoàn toàn không đọc voiceId từ dữ liệu.
+
+Mô tả xung đột:
+Theo rule #9/#10, mỗi câu trong script phải tham chiếu TTSVoice bằng
+ID và schema đang required. Nhưng: (a) mirror data cho phép null,
+(b) không tồn tại bản ghi TTSVoice nào để tham chiếu, (c) UI chạy
+hoàn toàn không qua TTSVoice. Khi viết backend, document Listening
+hiện tại sẽ KHÔNG pass validation của chính schema của nó.
+
+Đề xuất giải quyết (chọn 1):
+  Option A (KHUYẾN NGHỊ — thay đổi nhỏ nhất):
+    Sửa schema thành voiceId: { type: ObjectId, ref: 'TTSVoice',
+    default: null } — hợp lệ hóa "null = voice mặc định thiết bị"
+    (đúng behavior frontend đang chạy). data/listening.ts giữ nguyên.
+    Khi có backend: seed TTSVoice + gán voiceId thật, frontend map
+    expoVoiceIdentifier (data/tts-voice.ts đã ghi chú sẵn kế hoạch này).
+  Option B: giữ voiceId required → phải seed TTSVoice tĩnh, sửa toàn
+    bộ listeningData tham chiếu voiceId thật và frontend phải đọc
+    voiceId thay vì random. Bám rule #10 chặt hơn nhưng nặng hơn và
+    vẫn có rủi ro trên thiết bị thiếu voice tương ứng trong Expo Go.
+
+----------------------------------------------------------------------
+C2. [MỨC ĐỘ: TRUNG BÌNH]
+    "answer" có 2 kiểu khác nhau trong DB:
+    String (Listening content) vs Number (ListeningProgress)
+----------------------------------------------------------------------
+Quy tắc liên quan: #13 (ListeningProgress), #22 (type safety), #31
+
+Bằng chứng:
+- testDB/content_db.ts (dòng 208–213) Listening.questions.answer:
+    type: String (lưu TEXT của đáp án đúng, VD "Go swimming")
+- testDB/user_db.ts (dòng 184–187 + interface dòng 152)
+    ListeningProgress.results[].answer: type: Number (lưu INDEX option)
+- data/listening.ts (dòng 20): answer: string     ← khớp content_db
+- context/practice-progress-context.tsx (dòng 20): answer: number
+                                                  ← khớp user_db
+- app/(tabs)/practice/listening.tsx (108–111, 172–174, 183–186):
+  so sánh options[idx] === answer (string) rồi LƯU answer = optionIndex
+
+Mô tả xung đột:
+Rule #13 chỉ yêu cầu results có "answer" mà không cố định kiểu —
+nhưng testDB đang dùng 2 kiểu khác nhau cho cùng khái niệm ở 2
+collection. Backend muốn chấm lại bài sẽ phải join:
+progress.answer (index) → listening.questions[idx].options[answer].
+Nếu sau này thứ tự options thay đổi (VD thêm shuffle options), dữ
+liệu progress cũ sẽ sai hoàn toàn. Hiện tại shuffleQuestions
+(listening.tsx dòng 38–51) CHỈ trộn thứ tự các BÀI, không trộn
+options nên CHƯA có lỗi thực tế — đây là rủi ro tiềm ẩn.
+
+Đề xuất giải quyết (chọn 1):
+  Option A (KHUYẾN NGHỊ — giữ hiện trạng, chốt ràng buộc):
+    Giữ answer:Number trong progress. Bổ sung ghi chú "bất biến" vào
+    cả 2 schema: "options KHÔNG được đổi thứ tự/số lượng sau khi đã
+    có ListeningProgress; answer = index tại thời điểm luyện".
+  Option B: đổi ListeningProgress.results.answer thành String (text
+    của option đã chọn) — không phụ thuộc thứ tự, chấm lại bài dễ,
+    nhưng phải sửa đồng loạt: schema + mirror + listening.tsx.
+
+----------------------------------------------------------------------
+C3. [MỨC ĐỘ: THẤP]
+    Hard-coded màu vi phạm rule #15 (theme constants)
+----------------------------------------------------------------------
+Quy tắc liên quan: #15 ("Use the existing theme constants instead of
+hard-coding colors inside components")
+
+Bằng chứng:
+- app/(tabs)/progress.tsx dòng 316 (styles.progressBackground):
+    backgroundColor: 'rgba(255, 255, 255, 0.3)'
+- Đã scan TOÀN BỘ app/ + components/: đây là vị trí hard-code màu
+  DUY NHẤT nằm ngoài constants/theme.ts.
+
+Đề xuất giải quyết:
+Thêm 1 token vào constants/theme.ts, VD colors.overlay:
+'rgba(255, 255, 255, 0.3)', rồi thay chỗ hard-code trong progress.tsx.
+Thay đổi: +1 dòng theme.ts, ~1 dòng progress.tsx.
+
+----------------------------------------------------------------------
+C4. [MỨC ĐỘ: TRUNG BÌNH — rủi ro tương lai]
+    .gitignore chưa chặn file .env
+----------------------------------------------------------------------
+Quy tắc liên quan: #20 ("Never commit: .env, API keys, ...")
+
+Bằng chứng:
+- .gitignore (dòng 33–34) chỉ có ".env*.local"
+- Hiện chưa tồn tại file .env (backend chưa viết) — nhưng ngay khi
+  bắt đầu backend, ".env" sẽ KHÔNG bị git ignore mặc định và rất dễ
+  bị commit nhầm cùng file server.
+
+Đề xuất giải quyết:
+Thêm ".env" vào block "local env files" của .gitignore (1 dòng).
+Có thể cân nhắc thêm ".env.*" nếu muốn chặn mọi biến thể (giữ
+".env.example" track được khi cần chia sẻ mẫu cấu hình).
+
+----------------------------------------------------------------------
+C5. [GAP → SẼ THÀNH XUNG ĐỘT KHI VIẾT BACKEND]
+    User schema thiếu định danh Google (googleId / sub)
+----------------------------------------------------------------------
+Quy tắc liên quan: #5 (Google-only auth), #2, #30
+
+Bằng chứng:
+- testDB/user_db.ts → userSchema chỉ có: name, email, avatar
+- data/user.ts (mirror) cũng chỉ có 3 trường này
+
+Mô tả:
+Rule #5 chốt auth = Google. Khi implement Google OAuth, định danh
+ổn định do Google cấp là "sub" (googleId) — email người dùng CÓ THỂ
+THAY ĐỔI. Schema hiện chưa có chỗ lưu googleId → nếu không bổ sung
+sẽ phải dựa vào email làm khóa định danh (không nên), hoặc sửa schema
+dột ngột sau này.
+
+Đề xuất giải quyết:
+KHÔNG sửa ngay (rule #28/#30 — auth chưa được yêu cầu ở frontend).
+Ghi nhận vào backlog: khi bắt đầu backend, thêm vào userSchema:
+    googleId: { type: String, required: true, unique: true, trim: true }
+và mirror tương ứng vào data/user.ts.
+
+----------------------------------------------------------------------
+C6. [MỨC ĐỘ: THẤP — hành vi trên thiết bị thật]
+    Cleanup audio khi rời màn hình chưa đầy đủ (rule #24.7)
+----------------------------------------------------------------------
+Quy tắc liên quan: #24 ("Release/stop playback when leaving the
+screen"), #23 (phải test trên thiết bị thật)
+
+Bằng chứng:
+- listening.tsx (113–117): useEffect unmount → Speech.stop()      ✓
+- repeat.tsx (124–128): useEffect unmount → CHỈ Speech.stop(),
+  KHÔNG stop recorder / pause player
+- speaking.tsx: KHÔNG có useEffect nào; cleanup chỉ nằm trong
+  handleBack (dòng 94–111). Các màn này nằm trong (tabs) nên tab bar
+  luôn hiển thị → người dùng có thể chuyển tab TRỰC TIẾP, bypass
+  handleBack → recorder có thể vẫn đang ghi âm.
+
+Đề xuất giải quyết:
+Thêm useEffect unmount cleanup cho repeat.tsx và speaking.tsx:
+stop recorder (guard theo trạng thái đang ghi để tránh throw),
+player.pause(), Speech.stop(). Ưu tiên xử lý khi chạm lại các màn
+practice và test trên máy thật (rule #23).
+
+=====================================================================
+PHẦN III — ĐÃ KIỂM TRA, KHÔNG XUNG ĐỘT
+=====================================================================
+[OK] #1      Stack đúng: Expo 54 + expo-router 6 + TypeScript 5.9 +
+             expo-speech + expo-audio; không có lib state ngoài.
+[OK] #3/#6/#29  Vocabulary là content thuần, không nhúng progress;
+             synonyms/wordForms thuộc "related learning information"
+             mà rule #6 cho phép; data ownership đúng 3 nhóm.
+[OK] #4/#6   VocabularyProgress mirror = {userId unique,
+             isLearned: [ObjectId]} — khớp 100% model trong rules.
+[OK] #7      Grammar content mirror đầy đủ (5 mục A1–B2).
+[OK] #8/#31  Sentence → vocabularyIds/grammarIds; tham chiếu
+             grammar_001, vocab_001 đều TỒN TẠI trong data (không
+             có dangling reference).
+[OK] #9.1    audioUrl có trong schema + data (null = fallback TTS).
+[OK] #11     Speaking: title/prompt/hint/vocabularyHint đúng; content
+             không lưu recording; screen không ghi URI vào data.
+[OK] #12     SpeakingProgress schema đủ 5 thành phần score theo rule.
+[OK] #13     Context ListeningProgress KHÔNG lưu script/question
+             text — chỉ listeningId, score, results{questionIndex,
+             answer, isCorrect} (đúng "không nhân bản content").
+[OK] #14     Navigation dùng Expo Router nhất quán; không có React
+             Navigation thủ công; typed routes compile (tsc = 0 lỗi).
+[OK] #15     8 màu quy định khớp 100% constants/theme.ts (còn C3).
+[OK] #16     Screen component được tái sử dụng ở mọi màn hình.
+[OK] #17     Chỉ useState/useMemo/useCallback + 2 Context đều phục vụ
+             ≥2 màn hình (đủ lý do tồn tại); không persistence cục
+             bộ cho progress (đúng rule — chờ backend quản lý).
+[OK] #20     Chưa có secret/API key nào trong repo (nhưng xem C4).
+[OK] #21     Audio handlers có try/catch, không có catch rỗng.
+[OK] #22     Không có `as any`, `@ts-ignore`, `: any` trong codebase
+             (scan 43 file — chỉ xuất hiện trong ví dụ của chính rules).
+[OK] #23     Microphone permission khai báo trong app.json (expo-audio).
+[OK] #24.2/5 setAudioModeAsync trước khi ghi + khôi phục khi dừng
+             (trong luồng Back — trường hợp rời màn bất thường: C6).
+[OK] #26     `npx tsc --noEmit` = 0 lỗi; `npx expo lint` = sạch.
+
+=====================================================================
+PHẦN IV — GAP CHƯA TRIỂN KHAI (không phải xung đột, ghi nhận để theo dõi)
+=====================================================================
+- Backend routes/controllers/services/models (#18/#19): chưa có —
+  ĐÚNG lộ trình đã thống nhất (hoàn thiện frontend trước).
+- Auth Google (#5): chưa có màn hình/flow.
+- Contexts GrammarProgress / SentenceProgress / SpeakingProgress:
+  schema đã có trong testDB, frontend chưa cần (feature chưa build).
+- TTSVoice data: chưa có bản ghi nào (xem C1).
+- Tiến độ học chưa persist → mất khi reload app: ĐÚNG theo rule #17
+  (không xây local persistence khi backend sẽ quản lý), chỉ cần nhớ
+  điều này khi demo/test.
+
+=====================================================================
+PHẦN V — THỨ TỰ ƯU TIÊN ĐỀ XUẤT
+=====================================================================
+1. C4 — thêm ".env" vào .gitignore          (1 dòng, làm ngay)
+2. C3 — token overlay vào theme             (2 dòng, làm ngay)
+3. C1 — chốt voiceId: nullable hay bắt buộc (QUYẾT ĐỊNH KIẾN TRÚC —
+        chốt TRƯỚC KHI viết backend)
+4. C2 — chốt kiểu answer: Number hay String (QUYẾT ĐỊNH KIẾN TRÚC —
+        chốt TRƯỚC KHI viết backend)
+5. C6 — unmount cleanup audio               (khi chạm lại practice)
+6. C5 — googleId vào User schema            (việc đầu của backend)
+
+— Hết báo cáo —
+
+
