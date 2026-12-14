@@ -48,3 +48,57 @@ Join our community of developers creating universal apps.
 
 - [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
 - [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+
+================================================================================================================
+
+
+
+.env:
+# EXPO_PUBLIC_URL_BACKEND=http://localhost:5000 
+# EXPO_PUBLIC_URL_BACKEND=http://10.0.2.2:5000
+# EXPO_PUBLIC_URL_BACKEND=http://192.168.1.10:5000
+# Tìm IP của máy tính đang chạy backend (Windows: ipconfig, Mac/Linux: ifconfig) và thay vào EXPO_PUBLIC_URL_BACKEND
+EXPO_PUBLIC_URL_BACKEND=http://10.85.252.187:5000
+# NOTE: URL_BACKEND cũng thiếu prefix EXPO_PUBLIC_ (cùng lỗi C1) — cần đổi
+# thành EXPO_PUBLIC_URL_BACKEND khi sửa phía nơi tiêu thụ.
+
+# Google Cloud Console → APIs & Services → Credentials
+# Android OAuth client (package com.englishdaily.app + SHA-1 của build)
+EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID=132656962622-t3c780pg8jk47nah485l9b5m1807391l.apps.googleusercontent.com
+
+# Web application OAuth client — BẮT BUỘC để Google Sign-In trả về idToken
+EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID=132656962622-vo3s1ems5cqajrb4vqckg0gp3dp31rbl.apps.googleusercontent.com
+
+
+.env.example
+# ============================================================================
+# Environment Variables for English Daily Frontend (Expo)
+#
+# HƯỚNG DẪN:
+# 1. Copy file này thành .env (file .env đã được gitignore, không commit)
+# 2. Thay giá trị trống bằng client ID thực từ Google Cloud Console
+# 3. PHẢI dùng prefix EXPO_PUBLIC_ để Expo inline vào app bundle
+# 4. Sau khi thay đổi .env: chạy "npx expo start -c" (clear cache)
+# ============================================================================
+
+# ============================================================================
+# Google OAuth - 2 Client IDs cần thiết (bắt buộc)
+# ============================================================================
+
+# Android Client ID
+# - Lấy từ: Google Cloud Console → APIs & Services → Credentials
+# - Loại: OAuth 2.0 Client ID - Android
+# - Package name: com.englishdaily.app
+# - SHA-1 fingerprint: Lấy từ local build signing key
+EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID=
+
+# Web Client ID (BẮT BUỘC để trả về idToken trên Android)
+# - Lấy từ: Google Cloud Console → APIs & Services → Credentials  
+# - Loại: OAuth 2.0 Client ID - Web application
+# - Để Google Sign-In hoạt động đầy đủ trên native (Android), cần cả 2
+EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID=
+
+# ============================================================================
+# Backend API URL
+# ============================================================================
+EXPO_PUBLIC_URL_BACKEND=http://localhost:5000/api
