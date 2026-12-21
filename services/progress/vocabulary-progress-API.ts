@@ -8,6 +8,12 @@ type VocabularyProgressResponse = {
     };
 };
 
+export type VocabularyLevelProgress = {
+    level: string;
+    total: number;
+    learned: number;
+};
+
 export const API_VOCABULARY_PROGRESS = {
     // Lấy danh sách các từ vựng đã học
     GET_ALL: async (): Promise<string[]> => {
@@ -16,6 +22,14 @@ export const API_VOCABULARY_PROGRESS = {
             '/progress/vocabulary',
         );
         return response.data.isLearned;
+    },
+
+    GET_LEVEL_STATS: async (): Promise<VocabularyLevelProgress[]> => {
+        const response = await API<{
+            success: boolean;
+            data: { levels: VocabularyLevelProgress[] };
+        }>('get', '/progress/vocabulary/summary');
+        return response.data.levels;
     },
 
     // Thêm một từ vựng vào danh sách đã học

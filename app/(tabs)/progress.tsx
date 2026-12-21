@@ -24,20 +24,29 @@ const levels: VocabularyLevel[] = [
   'A2',
   'B1',
   'B2',
+  'C1',
 ];
 
 export default function ProgressScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const { refreshSession } = useAuth();
-  const { vocabularies, reload: reloadVocabularies } = useVocabulary();
-  const { isLearned } = useVocabularyProgress();
+  const {
+    totalVocabularyCount,
+    reload: reloadVocabularies,
+  } = useVocabulary();
+  const { learnedVocabularyIds, levelStats } = useVocabularyProgress();
 
   const { grammars, reload: reloadGrammars } = useGrammar()
   const { isLearned: isGrammarLearned } = useGrammarProgress();
 
   const { sentences, reload: reloadSentences } = useSentence()
   const { isLearned: isSentenceLearned } = useSentenceProgress();
-  const { listeningAttempts } = usePracticeProgress();
+  const {
+    listeningAttempts,
+    speakingAttempts,
+    progressError,
+    reloadPracticeProgress,
+  } = usePracticeProgress();
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -48,6 +57,7 @@ export default function ProgressScreen() {
         reloadVocabularies(),
         reloadGrammars(),
         reloadSentences(),
+        reloadPracticeProgress(),
       ]);
     } catch (error) {
       console.warn('Unable to refresh progress:', error);
@@ -57,7 +67,7 @@ export default function ProgressScreen() {
   };
 
   const totalAnswers = listeningAttempts.reduce(
-    (sum, attempt) => sum + attempt.results.length,
+    (sum, attempt) => sum + attempt.totalQuestions,
     0,
   );
 
@@ -70,12 +80,18 @@ export default function ProgressScreen() {
     totalAnswers === 0
       ? 0
       : Math.round((correctAnswers / totalAnswers) * 100);
+  const scoredSpeakingAttempts = speakingAttempts.filter(
+    (attempt) => attempt.aiScored,
+  );
+  const averageSpeakingScore = scoredSpeakingAttempts.length === 0
+    ? 0
+    : Math.round(
+        scoredSpeakingAttempts.reduce((sum, attempt) => sum + attempt.score, 0)
+          / scoredSpeakingAttempts.length,
+      );
 
-  const totalWords = vocabularies.length;
-
-  const learnedWords = vocabularies.filter((item) =>
-    isLearned(item.id),
-  ).length;
+  const totalWords = totalVocabularyCount;
+  const learnedWords = learnedVocabularyIds.length;
 
   const notLearnedWords = totalWords - learnedWords;
 
@@ -131,6 +147,11 @@ export default function ProgressScreen() {
             Track your English learning journey.
           </Text>
         </View>
+        {progressError && (
+          <Text style={styles.errorText}>
+            Practice progress could not be loaded: {progressError}
+          </Text>
+        )}
 
         {/* Overall Progress */}
         <View style={styles.progressCard}>
@@ -246,6 +267,27 @@ export default function ProgressScreen() {
           </View>
         </View>
 
+        <Text style={styles.sectionTitle}>Speaking</Text>
+        <View style={styles.summaryCard}>
+          <View style={styles.summaryHeader}>
+            <View>
+              <Text style={styles.summaryLabel}>SPEAKING ATTEMPTS</Text>
+              <Text style={styles.summaryValue}>
+                {scoredSpeakingAttempts.length === 0
+                  ? 'No AI-scored attempts yet'
+                  : `Average AI score: ${averageSpeakingScore}/100`}
+              </Text>
+            </View>
+            <Text style={styles.summaryPercentage}>
+              {speakingAttempts.length}
+            </Text>
+          </View>
+          <View style={styles.summaryFooter}>
+            <Text style={styles.summaryFooterText}>All saved attempts</Text>
+            <Text style={styles.summaryFooterValue}>{speakingAttempts.length}</Text>
+          </View>
+        </View>
+
         {/* Sentences Summary */}
         <Text style={styles.sectionTitle}>
           Sentences
@@ -344,15 +386,9 @@ export default function ProgressScreen() {
 
         <View style={styles.levelCard}>
           {levels.map((level, index) => {
-            const levelWords = vocabularies.filter(
-              (item) => item.level === level,
-            );
-
-            const levelTotal = levelWords.length;
-
-            const levelLearned = levelWords.filter((item) =>
-              isLearned(item.id),
-            ).length;
+            const levelProgress = levelStats.find((item) => item.level === level);
+            const levelTotal = levelProgress?.total ?? 0;
+            const levelLearned = levelProgress?.learned ?? 0;
 
             const levelPercentage =
               levelTotal === 0
@@ -416,6 +452,12 @@ const styles = StyleSheet.create({
 
   header: {
     marginBottom: spacing.xl,
+  },
+
+  errorText: {
+    ...typography.caption,
+    color: colors.error,
+    marginBottom: spacing.md,
   },
 
   title: {

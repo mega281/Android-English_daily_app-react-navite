@@ -22,10 +22,13 @@ type TopicContextValue = {
   topicsLoading: boolean;
   topicsError: string | null;
   vocabularyByTopic: Record<string, Vocabulary[]>;
+  vocabularyPageByTopic: Record<string, { total: number; limit: number; offset: number; hasMore: boolean }>;
   vocabularyLoading: boolean;
+  vocabularyLoadingMore: boolean;
   vocabularyError: string | null;
   reloadTopics: () => Promise<void>;
   loadTopicContent: (topicId: string) => Promise<void>;
+  loadMoreTopicContent: (topicId: string) => Promise<Vocabulary[]>;
 };
 
 const TopicContext = createContext<TopicContextValue | undefined>(undefined);
@@ -38,7 +41,11 @@ export function TopicContentProvider({ children }: { children: ReactNode }) {
   const [vocabularyByTopic, setVocabularyByTopic] = useState<
     Record<string, Vocabulary[]>
   >({});
+  const [vocabularyPageByTopic, setVocabularyPageByTopic] = useState<
+    Record<string, { total: number; limit: number; offset: number; hasMore: boolean }>
+  >({});
   const [vocabularyLoading, setVocabularyLoading] = useState(false);
+  const [vocabularyLoadingMore, setVocabularyLoadingMore] = useState(false);
   const [vocabularyError, setVocabularyError] = useState<string | null>(null);
 
   const reloadTopics = useCallback(async () => {
@@ -83,10 +90,14 @@ export function TopicContentProvider({ children }: { children: ReactNode }) {
     setVocabularyError(null);
 
     try {
-      const content = await getAllVocabularyTopicBySlug(topic.title_slug);
+      const content = await getAllVocabularyTopicBySlug(topic.title_slug, 20, 0);
       setVocabularyByTopic((current) => ({
         ...current,
         [topicId]: content.vocabulary,
+      }));
+      setVocabularyPageByTopic((current) => ({
+        ...current,
+        [topicId]: content.pagination,
       }));
     } catch (loadError) {
       setVocabularyError(
@@ -99,6 +110,46 @@ export function TopicContentProvider({ children }: { children: ReactNode }) {
     }
   }, [isAuthenticated, topics, vocabularyByTopic]);
 
+  const loadMoreTopicContent = useCallback(async (topicId: string) => {
+    const topic = topics.find((item) => item.id === topicId);
+    const page = vocabularyPageByTopic[topicId];
+    if (!isAuthenticated || !topic || !page?.hasMore || vocabularyLoadingMore) {
+      return [];
+    }
+
+    setVocabularyLoadingMore(true);
+    setVocabularyError(null);
+    try {
+      const content = await getAllVocabularyTopicBySlug(
+        topic.title_slug,
+        20,
+        (vocabularyByTopic[topicId] ?? []).length,
+      );
+      setVocabularyByTopic((current) => {
+        const existing = current[topicId] ?? [];
+        const ids = new Set(existing.map((item) => item.id));
+        return {
+          ...current,
+          [topicId]: [...existing, ...content.vocabulary.filter((item) => !ids.has(item.id))],
+        };
+      });
+      setVocabularyPageByTopic((current) => ({
+        ...current,
+        [topicId]: content.pagination,
+      }));
+      return content.vocabulary;
+    } catch (loadError) {
+      setVocabularyError(
+        loadError instanceof Error
+          ? loadError.message
+          : 'Unable to load more vocabulary.',
+      );
+      return [];
+    } finally {
+      setVocabularyLoadingMore(false);
+    }
+  }, [isAuthenticated, topics, vocabularyByTopic, vocabularyLoadingMore, vocabularyPageByTopic]);
+
   useEffect(() => {
     if (!isAuthenticated) return;
     void reloadTopics();
@@ -110,20 +161,26 @@ export function TopicContentProvider({ children }: { children: ReactNode }) {
       topicsLoading,
       topicsError,
       vocabularyByTopic,
+      vocabularyPageByTopic,
       vocabularyLoading,
+      vocabularyLoadingMore,
       vocabularyError,
       reloadTopics,
       loadTopicContent,
+      loadMoreTopicContent,
     }),
     [
       topics,
       topicsLoading,
       topicsError,
       vocabularyByTopic,
+      vocabularyPageByTopic,
       vocabularyLoading,
+      vocabularyLoadingMore,
       vocabularyError,
       reloadTopics,
       loadTopicContent,
+      loadMoreTopicContent,
     ],
   );
 

@@ -1,5 +1,5 @@
 // ============================================================================
-// Mirror của: testDB/content_db.ts → sentenceSchema (Mongoose / MongoDB)
+// Nguồn seed content Sentence cho backend MySQL.
 // Đây là nguồn chuẩn cho cấu trúc dữ liệu khi chuyển sang backend.
 //
 // - vocabularyIds: tham chiếu tới Vocabulary.id

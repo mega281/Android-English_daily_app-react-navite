@@ -11,6 +11,7 @@ import {
 // import { sentenceData } from '@/data/sentence';
 import { useSentence } from './sentence-context';
 import { useAuth } from '@/context/auth-context';
+import { API_SENTENCE_PROGRESS } from '@/services/progress/sentence-progress.API';
 
 // ============================================================================
 // Sentence progress — frontend-only, in-memory (KHÔNG persistence).
@@ -55,6 +56,14 @@ export function SentenceProgressProvider({
     setLearnedSentenceIds((prev) =>
       prev.includes(id) ? prev : [...prev, id],
     );
+
+    void API_SENTENCE_PROGRESS.ADD(id)
+      .then(() => API_SENTENCE_PROGRESS.GET_ALL())
+      .then(setLearnedSentenceIds)
+      .catch((error) => {
+        setLearnedSentenceIds((prev) => prev.filter((learnedId) => learnedId !== id));
+        console.error('Failed to mark sentence as learned:', error);
+      });
   }, []);
 
   const isLearned = useCallback(

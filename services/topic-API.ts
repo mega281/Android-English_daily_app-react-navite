@@ -37,23 +37,24 @@ export async function getAllTopics(): Promise<Topic[]> {
 export type TopicContent = {
 	topic: Topic;
 	vocabulary: Vocabulary[];
+	pagination: {
+		total: number;
+		limit: number;
+		offset: number;
+		hasMore: boolean;
+	};
 };
 
-export async function getAllVocabularyTopicBySlug(title_slug: string): Promise<TopicContent> {
+export async function getAllVocabularyTopicBySlug(title_slug: string, limit = 20, offset = 0): Promise<TopicContent> {
 	const response = (await API<{ success: boolean; data: TopicContent }>(
 		'GET',
-		`/topic/${encodeURIComponent(title_slug)}`,
+		`/topic/${encodeURIComponent(title_slug)}?limit=${limit}&offset=${offset}`,
 	)) as { success: boolean; data: TopicContent };
 
 	return response.data;
 }
 
 export async function getTopicVocabulary(title_slug: string): Promise<Vocabulary[]> {
-	const response = (await API<{ success: boolean; data: Vocabulary[] }>(
-		'GET',
-		`/topic/${encodeURIComponent(title_slug)}`,
-	)) as { success: boolean; data: Vocabulary[] };
- 
-	return response.data;
+	return (await getAllVocabularyTopicBySlug(title_slug)).vocabulary;
 }
  

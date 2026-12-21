@@ -37,12 +37,17 @@ export default function VocabularyDetailScreen() {
   const [vocabulary, setVocabulary] = useState<Vocabulary | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [isLoadingNext, setIsLoadingNext] = useState(false);
 
   const { isLearned, markAsLearned } = useVocabularyProgress();
   const {
     topics,
     loadTopicContent,
+    loadMoreTopicContent,
     vocabularyByTopic,
+    vocabularyPageByTopic,
+    vocabularyLoadingMore,
+    vocabularyError,
   } = useTopicContent();
 
   // Topic context: Previous/Next di chuyển trong phạm vi topic hiện tại,
@@ -67,6 +72,11 @@ export default function VocabularyDetailScreen() {
     currentIndex < topicVocabulary.length - 1
       ? topicVocabulary[currentIndex + 1]
       : null;
+  const hasMoreTopicWords = topicId
+    ? vocabularyPageByTopic[topicId]?.hasMore ?? false
+    : false;
+  const canLoadNextPage = currentIndex === topicVocabulary.length - 1
+    && hasMoreTopicWords;
 
   useEffect(() => {
     let cancelled = false;
@@ -162,6 +172,25 @@ export default function VocabularyDetailScreen() {
       pathname: '/learn/[id]',
       params: { id: target.id, topic: topic.id },
     });
+  };
+
+  const navigateToNextVocabulary = async () => {
+    if (nextVocabulary) {
+      navigateToVocabulary(nextVocabulary);
+      return;
+    }
+    if (!topic || !canLoadNextPage || isLoadingNext || vocabularyLoadingMore) {
+      return;
+    }
+    setIsLoadingNext(true);
+    try {
+      const nextPage = await loadMoreTopicContent(topic.id);
+      if (nextPage[0]) {
+        navigateToVocabulary(nextPage[0]);
+      }
+    } finally {
+      setIsLoadingNext(false);
+    }
   };
 
   return (
@@ -262,21 +291,23 @@ export default function VocabularyDetailScreen() {
             <Pressable
               style={[
                 styles.prevNextButton,
-                !nextVocabulary && styles.prevNextDisabled,
+                !(nextVocabulary || canLoadNextPage || isLoadingNext || vocabularyLoadingMore)
+                  && styles.prevNextDisabled,
               ]}
-              onPress={() =>
-                nextVocabulary &&
-                navigateToVocabulary(nextVocabulary)
+              onPress={() => void navigateToNextVocabulary()}
+              disabled={
+                !(nextVocabulary || canLoadNextPage)
+                  || isLoadingNext
+                  || vocabularyLoadingMore
               }
-              disabled={!nextVocabulary}
             >
               <Text
                 style={[
                   styles.prevNextText,
-                  !nextVocabulary && styles.prevNextTextDisabled,
+                  !(nextVocabulary || canLoadNextPage) && styles.prevNextTextDisabled,
                 ]}
               >
-                Next
+                {isLoadingNext || vocabularyLoadingMore ? 'Loading...' : 'Next'}
               </Text>
 
               <ChevronRight
@@ -287,6 +318,9 @@ export default function VocabularyDetailScreen() {
               />
             </Pressable>
           </View>
+        )}
+        {topic && vocabularyError && (
+          <Text style={styles.navigationError}>{vocabularyError}</Text>
         )}
 
         <View style={styles.section}>
@@ -508,6 +542,12 @@ const styles = StyleSheet.create({
 
   prevNextTextDisabled: {
     color: colors.textDisabled,
+  },
+
+  navigationError: {
+    ...typography.caption,
+    color: colors.error,
+    marginBottom: spacing.md,
   },
 
   partOfSpeechBadge: {

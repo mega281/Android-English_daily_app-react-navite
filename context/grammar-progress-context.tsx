@@ -11,6 +11,7 @@ import {
 // import { grammarData } from '@/data/grammar';
 import { useGrammar } from './grammar-context';
 import { useAuth } from '@/context/auth-context';
+import { API_GRAMMAR_PROGRESS } from '@/services/progress/grammar-progress-API';
 
 // ============================================================================
 // Grammar progress — frontend-only, in-memory (KHÔNG persistence).
@@ -55,6 +56,14 @@ export function GrammarProgressProvider({
     setLearnedGrammarIds((prev) =>
       prev.includes(id) ? prev : [...prev, id],
     );
+
+    void API_GRAMMAR_PROGRESS.ADD(id)
+      .then(() => API_GRAMMAR_PROGRESS.GET_ALL())
+      .then(setLearnedGrammarIds)
+      .catch((error) => {
+        setLearnedGrammarIds((prev) => prev.filter((learnedId) => learnedId !== id));
+        console.error('Failed to mark grammar as learned:', error);
+      });
   }, []);
 
   const isLearned = useCallback(

@@ -1,3 +1,6 @@
+ARCHIVED: Historical MongoDB architecture notes, superseded by the MySQL migration.
+Do not treat MongoDB/Mongoose references below as current implementation guidance.
+
 =====================================================================
 ENGLISH DAILY — BÁO CÁO XUNG ĐỘT
 File quy tắc : .clinerules/english-daily.md (33 mục)

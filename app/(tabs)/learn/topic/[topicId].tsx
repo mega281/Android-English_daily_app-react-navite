@@ -29,14 +29,21 @@ export default function TopicVocabularyScreen() {
   const {
     topics,
     loadTopicContent,
+    loadMoreTopicContent,
     vocabularyByTopic,
+    vocabularyPageByTopic,
     vocabularyLoading,
+    vocabularyLoadingMore,
     vocabularyError,
   } = useTopicContent();
 
-  const topic = topics.find(
-    (item) => item.id === topicId
-  );
+  const topic = topics.find((item) => item.id === topicId);
+  const hasMoreWords = topic
+  ? vocabularyPageByTopic[topic.id]?.hasMore ?? false
+  : false;
+  const totalWords = topic
+    ? vocabularyPageByTopic[topic.id]?.total ?? (vocabularyByTopic[topic.id] ?? []).length
+    : 0;
 
   useEffect(() => {
     if (topicId) {
@@ -129,8 +136,8 @@ export default function TopicVocabularyScreen() {
         </Text>
 
         <Text style={styles.subtitle}>
-          {vocabularyList.length}{' '}
-          {vocabularyList.length === 1 ? 'word' : 'words'}
+          {totalWords}{' '}
+          {totalWords === 1 ? 'word' : 'words'}
         </Text>
       </View>
 
@@ -140,6 +147,15 @@ export default function TopicVocabularyScreen() {
         renderItem={renderWord}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
+        onEndReached={() => {
+          if (hasMoreWords) void loadMoreTopicContent(topic.id);
+        }}
+        onEndReachedThreshold={0.4}
+        ListFooterComponent={
+          vocabularyLoadingMore
+            ? <Text style={styles.emptyText}>Loading more words...</Text>
+            : null
+        }
         ListEmptyComponent={
           <Text style={styles.emptyText}>
             {vocabularyLoading

@@ -15,9 +15,13 @@ import {
 } from '@/services/vocabulary-API';
 type VocabularyContextType = {
   vocabularies: Vocabulary[];
+  totalVocabularyCount: number;
   isLoading: boolean;
+  isLoadingMore: boolean;
+  hasMore: boolean;
   error: string | null;
   reload: () => Promise<void>;
+  loadMore: () => Promise<void>;
 };
 
 const VocabularyContext =
@@ -32,7 +36,10 @@ export function VocabularyProvider({
 }: VocabularyProviderProps) {
   const { isAuthenticated, isLoading: isAuthLoading } = useAuth();
   const [vocabularies, setVocabularies] = useState<Vocabulary[]>([]);
+  const [totalVocabularyCount, setTotalVocabularyCount] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
@@ -44,7 +51,10 @@ export function VocabularyProvider({
     setError(null);
 
     try {
-      setVocabularies(await API_VOCABULARY.GET_ALL());
+      const page = await API_VOCABULARY.GET_PAGE();
+      setVocabularies(page.items);
+      setTotalVocabularyCount(page.total);
+      setHasMore(page.hasMore);
     } catch (loadError) {
       setVocabularies([]);
       setError(
@@ -57,6 +67,31 @@ export function VocabularyProvider({
     }
   }, [isAuthenticated, isAuthLoading]);
 
+  const loadMore = useCallback(async () => {
+    if (!isAuthenticated || isLoading || isLoadingMore || !hasMore) {
+      return;
+    }
+
+    setIsLoadingMore(true);
+    try {
+      const page = await API_VOCABULARY.GET_PAGE(20, vocabularies.length);
+      setVocabularies((current) => {
+        const currentIds = new Set(current.map((item) => item.id));
+        return [...current, ...page.items.filter((item) => !currentIds.has(item.id))];
+      });
+      setTotalVocabularyCount(page.total);
+      setHasMore(page.hasMore);
+    } catch (loadError) {
+      setError(
+        loadError instanceof Error
+          ? loadError.message
+          : 'Unable to load more vocabulary.',
+      );
+    } finally {
+      setIsLoadingMore(false);
+    }
+  }, [hasMore, isAuthenticated, isLoading, isLoadingMore, vocabularies.length]);
+
   useEffect(() => {
     if (isAuthLoading) {
       return;
@@ -64,6 +99,8 @@ export function VocabularyProvider({
 
     if (!isAuthenticated) {
       setVocabularies([]);
+      setTotalVocabularyCount(0);
+      setHasMore(false);
       setError(null);
       setIsLoading(false);
       return;
@@ -75,11 +112,15 @@ export function VocabularyProvider({
   const value = useMemo(
     () => ({
       vocabularies,
+      totalVocabularyCount,
       isLoading,
+      isLoadingMore,
+      hasMore,
       error,
       reload,
+      loadMore,
     }),
-    [vocabularies, isLoading, error, reload],
+    [vocabularies, totalVocabularyCount, isLoading, isLoadingMore, hasMore, error, reload, loadMore],
   );
 
   return (

@@ -27,9 +27,12 @@ import {
 } from '@/constants/theme';
 import {
   usePracticeProgress,
-  type ListeningAttemptResult,
 } from '@/context/practice-progress-context';
-import { listeningData, type Listening } from '@/data/listening';
+import {
+  getListeningLessons,
+  type ListeningAttemptResult,
+  type ListeningLesson,
+} from '@/services/practice-API';
 
 const SPEECH_LANGUAGE = 'en-US';
 
@@ -53,25 +56,47 @@ function shuffleQuestions<T>(questions: T[]): T[] {
 
 export default function ListeningScreen() {
   const { saveListeningAttempt } = usePracticeProgress();
-  const [listenings, setListenings] = useState<Listening[]>(() =>
-    shuffleQuestions(listeningData),
-    );
+  const [listenings, setListenings] = useState<ListeningLesson[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [listeningIndex, setListeningIndex] = useState(0);
   const [questionIndex, setQuestionIndex] = useState(0);
   const [selectedOptionIndex, setSelectedOptionIndex] = useState<
     number | null
   >(null);
-  const [attemptResults, setAttemptResults] = useState<
-    ListeningAttemptResult[]
+  const [answers, setAnswers] = useState<
+    { questionIndex: number; answer: string }[]
   >([]);
-
-
+  const [attemptResults, setAttemptResults] = useState<
+    ListeningAttemptResult[] | null
+  >(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [speechRate, setSpeechRate] = useState<SpeechRate>(1);
   const [score, setScore] = useState(0);
 
   const [englishVoices, setEnglishVoices] = useState<Speech.Voice[]>([]);
+  useEffect(() => {
+    let active = true;
+    getListeningLessons()
+      .then((lessons) => {
+        if (active) setListenings(shuffleQuestions(lessons));
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setLoadError(error instanceof Error ? error.message : 'Unable to load Listening lessons.');
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   useEffect(() => {
     const loadVoices = async () => {
         const voices = await Speech.getAvailableVoicesAsync();
@@ -89,9 +114,9 @@ export default function ListeningScreen() {
     }, []);
 
   const currentListening = listenings[listeningIndex];
-  const currentQuestion = currentListening.questions[questionIndex];
+  const currentQuestion = currentListening?.questions[questionIndex];
 
-  const scriptText = currentListening.script
+  const scriptText = (currentListening?.script ?? [])
     .map((line) => line.text)
     .join(' ');
 
@@ -102,13 +127,15 @@ export default function ListeningScreen() {
 
   const isLastQuestion =
     listeningIndex === listenings.length - 1 &&
-    questionIndex === currentListening.questions.length - 1;
+    questionIndex === (currentListening?.questions.length ?? 0) - 1;
+  const isLastQuestionInLesson =
+    questionIndex === (currentListening?.questions.length ?? 0) - 1;
 
   const isAnswered = selectedOptionIndex !== null;
-  const isCorrect =
-    isAnswered &&
-    currentQuestion.options[selectedOptionIndex] ===
-      currentQuestion.answer;
+  const currentResult = attemptResults?.find(
+    (result) => result.questionIndex === questionIndex,
+  );
+  const isCorrect = currentResult?.isCorrect ?? false;
 
   useEffect(() => {
     return () => {
@@ -165,35 +192,33 @@ export default function ListeningScreen() {
   };
 
   const handleSelectAnswer = (optionIndex: number) => {
-    if (isAnswered) {
+    if (isAnswered || !currentQuestion) {
       return;
     }
 
-    const isCorrectAnswer =
-      currentQuestion.options[optionIndex] ===
-      currentQuestion.answer;
-
-    if (isCorrectAnswer) {
-      setScore((prev) => prev + 1);
-    }
-
-    const nextResults: ListeningAttemptResult[] = [
-      ...attemptResults,
+    const nextAnswers = [
+      ...answers,
       {
         questionIndex,
         answer: currentQuestion.options[optionIndex],
-        isCorrect: isCorrectAnswer,
       },
     ];
 
-    setAttemptResults(nextResults);
+    setAnswers(nextAnswers);
     setSelectedOptionIndex(optionIndex);
 
     if (questionIndex === currentListening.questions.length - 1) {
-      saveListeningAttempt({
-        listeningId: currentListening.id,
-        results: nextResults,
-      });
+      setIsSubmitting(true);
+      setSubmitError(null);
+      saveListeningAttempt(currentListening.id, nextAnswers)
+        .then((attempt) => {
+          setAttemptResults(attempt.results);
+          setScore((previous) => previous + attempt.score);
+        })
+        .catch((error: unknown) => {
+          setSubmitError(error instanceof Error ? error.message : 'Unable to save this Listening attempt.');
+        })
+        .finally(() => setIsSubmitting(false));
     }
   };
 
@@ -210,34 +235,23 @@ export default function ListeningScreen() {
     } else {
       setListeningIndex((prev) => prev + 1);
       setQuestionIndex(0);
+      setAnswers([]);
+      setAttemptResults(null);
     }
-
-    setAttemptResults([]);
     setSelectedOptionIndex(null);
+    setSubmitError(null);
   };
 
-    const handleRetry = async () => {
+  const handleRetry = async () => {
     await Speech.stop();
     setIsSpeaking(false);
 
-    let newListenings = shuffleQuestions(listeningData);
-
-    if (listenings.length > 1) {
-        while (
-        newListenings.every(
-            (listening, index) =>
-            listening === listenings[index],
-        )
-        ) {
-        newListenings = shuffleQuestions(listeningData);
-        }
-    }
-
-    setListenings(newListenings);
+    setListenings(shuffleQuestions(listenings));
     setListeningIndex(0);
     setQuestionIndex(0);
     setSelectedOptionIndex(null);
-    setAttemptResults([]);
+      setAnswers([]);
+      setAttemptResults(null);
     setScore(0);
     };
 
@@ -246,6 +260,23 @@ export default function ListeningScreen() {
     setIsSpeaking(false);
     router.back();
   };
+
+  if (isLoading || !currentListening || !currentQuestion) {
+    return (
+      <Screen>
+        <View style={styles.content}>
+          <Text style={styles.subtitle}>
+            {isLoading ? 'Loading Listening lessons...' : loadError ?? 'No Listening lessons are available.'}
+          </Text>
+          {loadError && (
+            <Pressable onPress={handleBack} style={styles.resultBackButton}>
+              <Text style={styles.resultBackText}>Back to Practice</Text>
+            </Pressable>
+          )}
+        </View>
+      </Screen>
+    );
+  }
 
   return (
     <Screen>
@@ -409,7 +440,7 @@ export default function ListeningScreen() {
         <View style={styles.optionsContainer}>
             {currentQuestion.options.map((option, optionIndex) => {
             const selected = selectedOptionIndex === optionIndex;
-            const correct = option === currentQuestion.answer;
+            const correct = option === currentResult?.correctAnswer;
 
             const isCorrectAnswer = isAnswered && correct;
             const isIncorrectAnswer = isAnswered && selected && !correct;
@@ -457,7 +488,7 @@ export default function ListeningScreen() {
             })}
         </View>
 
-        {isAnswered && (
+        {isAnswered && attemptResults && (
           <View
             style={[
               styles.feedback,
@@ -487,22 +518,60 @@ export default function ListeningScreen() {
                   : 'Not quite right'}
               </Text>
 
-              {!isCorrect && (
+              {!isCorrect && currentResult && (
                 <Text style={styles.feedbackText}>
-                  Correct answer: {currentQuestion.answer}
+                  Correct answer: {currentResult.correctAnswer}
                 </Text>
               )}
             </View>
           </View>
         )}
 
-        {isAnswered && !isLastQuestion && (
+        {submitError && (
+          <Text style={styles.errorText}>{submitError}</Text>
+        )}
+
+        {isAnswered
+          && questionIndex === currentListening.questions.length - 1
+          && !attemptResults && (
           <Pressable
-            onPress={handleNext}
+            onPress={() => {
+              if (!isSubmitting) {
+                setIsSubmitting(true);
+                setSubmitError(null);
+                saveListeningAttempt(currentListening.id, answers)
+                  .then((attempt) => {
+                    setAttemptResults(attempt.results);
+                    setScore((previous) => previous + attempt.score);
+                  })
+                  .catch((error: unknown) => {
+                    setSubmitError(error instanceof Error ? error.message : 'Unable to save this Listening attempt.');
+                  })
+                  .finally(() => setIsSubmitting(false));
+              }
+            }}
+            disabled={isSubmitting}
             style={styles.nextButton}
           >
             <Text style={styles.nextButtonText}>
-              Next question
+              {isSubmitting
+                ? 'Saving attempt...'
+                : submitError
+                  ? 'Retry saving answers'
+                  : 'Submit answers'}
+            </Text>
+            <ArrowRight size={20} color={colors.white} />
+          </Pressable>
+        )}
+
+        {isAnswered && !isLastQuestion && (
+          <Pressable
+            onPress={handleNext}
+            disabled={isSubmitting || (isLastQuestionInLesson && !attemptResults)}
+            style={styles.nextButton}
+          >
+            <Text style={styles.nextButtonText}>
+              {isLastQuestionInLesson ? 'Next lesson' : 'Next question'}
             </Text>
 
             <ArrowRight
@@ -512,7 +581,7 @@ export default function ListeningScreen() {
           </Pressable>
         )}
 
-        {isAnswered && isLastQuestion && (
+        {isAnswered && isLastQuestion && attemptResults && (
           <View style={styles.resultCard}>
             <Text style={styles.resultTitle}>
               Practice complete!
@@ -642,6 +711,13 @@ const styles = StyleSheet.create({
     height: '100%',
     backgroundColor: colors.primary,
     borderRadius: radius.round,
+  },
+
+  errorText: {
+    ...typography.caption,
+    color: colors.error,
+    textAlign: 'center',
+    marginBottom: spacing.md,
   },
 
   audioCard: {

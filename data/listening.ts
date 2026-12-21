@@ -1,5 +1,5 @@
 // ============================================================================
-// Mirror của: testDB/content_db.ts → listeningSchema (Mongoose / MongoDB)
+// Nguồn seed content Listening cho backend MySQL.
 // Đây là nguồn chuẩn cho cấu trúc dữ liệu khi chuyển sang backend.
 //
 // - script: các câu sẽ được đọc bằng TTS (voiceId tham chiếu tới TTSVoice,

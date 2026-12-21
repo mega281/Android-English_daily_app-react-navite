@@ -1,9 +1,9 @@
 // ============================================================================
-// Mirror của: testDB/content_db.ts → vocabularySchema (Mongoose / MongoDB)
+// Nguồn seed content Vocabulary cho backend MySQL.
 // Đây là nguồn chuẩn cho cấu trúc dữ liệu khi chuyển sang backend.
 // ============================================================================
 
-export type VocabularyLevel = 'A1' | 'A2' | 'B1' | 'B2';
+export type VocabularyLevel = 'A1' | 'A2' | 'B1' | 'B2' | 'C1';
 
 export type PartOfSpeech =
   | 'noun'

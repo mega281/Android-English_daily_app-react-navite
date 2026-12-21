@@ -130,9 +130,13 @@ export const API_AUTH = {
     }
   },
 
-  logout: async () => {
-
-  }
+  logout: async (): Promise<void> => {
+    const accessToken = await secureStore.getItemAsync('accessToken');
+    if (!accessToken) {
+      return;
+    }
+    await API('post', '/auth/logout');
+  },
   // ========================================================================
   // Lấy thông tin người dùng hiện tại (dựa vào access token)
     

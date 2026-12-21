@@ -14,10 +14,9 @@ import { useSentence } from '@/context/sentence-context';
 import { useSentenceProgress } from '@/context/sentence-progress-context';
 
 export default function SentenceListScreen() {
-  const { sentences, isLoading, error } = useSentence() 
+  const { sentences, isLoading, error } = useSentence();
   const { isLearned, learnedCount } = useSentenceProgress();
 
-  console.log('sentences: ', sentences)
   const renderSentence = ({ item }: { item: (typeof sentences)[number] }) => {
     const learned = isLearned(item.id);
 
@@ -81,7 +80,7 @@ export default function SentenceListScreen() {
         showsVerticalScrollIndicator={false}
         ListEmptyComponent={
           <Text style={styles.emptyText}>
-            No sentences yet.
+            {isLoading ? 'Loading sentences...' : error || 'No sentences yet.'}
           </Text>
         }
       />

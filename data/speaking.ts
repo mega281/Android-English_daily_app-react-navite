@@ -1,5 +1,5 @@
 // ============================================================================
-// Mirror của: testDB/content_db.ts → speakingSchema (Mongoose / MongoDB)
+// Nguồn seed content Speaking cho backend MySQL.
 // Đây là nguồn chuẩn cho cấu trúc dữ liệu khi chuyển sang backend.
 //
 // - vocabularyHint: tham chiếu tới Vocabulary.id (gợi ý từ vựng khi nói)

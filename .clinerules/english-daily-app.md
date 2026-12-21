@@ -7,7 +7,7 @@ English Daily is a mobile English-learning application built with:
 - Frontend: React Native + Expo + Expo Router
 - Backend: Node.js
 - API: REST API
-- Database: MongoDB + Mongoose
+- Database: MySQL through the Node.js backend (`mysql2`); Redis caches shared content reads
 - Authentication: Google OAuth
 - TypeScript
 
@@ -136,7 +136,7 @@ User
  └── SpeakingProgress
 ```
 
-Use MongoDB ObjectId references.
+Use MySQL string IDs returned by the REST API.
 
 Do not duplicate the complete content object inside progress documents.
 
@@ -581,11 +581,11 @@ Contain business logic.
 
 ### Models
 
-Define MongoDB/Mongoose schemas.
+Own parameterized MySQL queries. Do not use Mongoose.
 
 Do not put large business logic directly inside routes.
 
-Do not put HTTP request/response logic inside Mongoose models.
+Do not put HTTP request/response logic inside models.
 
 ---
 

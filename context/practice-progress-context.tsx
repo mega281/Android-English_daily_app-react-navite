@@ -2,43 +2,37 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   type ReactNode,
 } from 'react';
-
-// ============================================================================
-// Mirror của: testDB/user_db.ts → ListeningProgress
-// Mỗi lần luyện xong một bài Listening tạo một attempt:
-// { userId, listeningId, score, results: [{ questionIndex, answer, isCorrect }] }
-// - answer: TEXT của option người dùng chọn (String trong schema —
-//   không phụ thuộc thứ tự options)
-// - score: số câu đúng (results.filter(isCorrect).length)
-// ============================================================================
-
-export type ListeningAttemptResult = {
-  questionIndex: number;
-  answer: string;
-  isCorrect: boolean;
-};
-
-export type ListeningAttempt = {
-  id: string;
-  listeningId: string;
-  score: number;
-  results: ListeningAttemptResult[];
-  createdAt: string;
-};
-
-type SaveListeningAttemptInput = {
-  listeningId: string;
-  results: ListeningAttemptResult[];
-};
+import { useAuth } from '@/context/auth-context';
+import {
+  getListeningAttempts,
+  getSpeakingAttempts,
+  submitListeningAttempt as submitListeningAttemptAPI,
+  submitSpeakingAttempt as submitSpeakingAttemptAPI,
+  type ListeningAttempt,
+  type ListeningAttemptSummary,
+  type SpeakingAttempt,
+  type SpeakingAttemptSummary,
+} from '@/services/practice-API';
 
 type PracticeProgressContextType = {
-  listeningAttempts: ListeningAttempt[];
-  saveListeningAttempt: (input: SaveListeningAttemptInput) => void;
-  resetListeningProgress: () => void;
+  listeningAttempts: ListeningAttemptSummary[];
+  speakingAttempts: SpeakingAttemptSummary[];
+  progressError: string | null;
+  reloadPracticeProgress: () => Promise<void>;
+  saveListeningAttempt: (
+    listeningId: string,
+    results: { questionIndex: number; answer: string }[],
+  ) => Promise<ListeningAttempt>;
+  saveSpeakingAttempt: (
+    speakingId: string,
+    audioUri?: string,
+    skipAI?: boolean,
+  ) => Promise<SpeakingAttempt>;
 };
 
 const PracticeProgressContext = createContext<
@@ -52,50 +46,96 @@ type PracticeProgressProviderProps = {
 export function PracticeProgressProvider({
   children,
 }: PracticeProgressProviderProps) {
+  const { isAuthenticated } = useAuth();
   const [listeningAttempts, setListeningAttempts] = useState<
-    ListeningAttempt[]
+    ListeningAttemptSummary[]
   >([]);
+  const [speakingAttempts, setSpeakingAttempts] = useState<SpeakingAttemptSummary[]>([]);
+  const [progressError, setProgressError] = useState<string | null>(null);
 
-  const saveListeningAttempt = useCallback(
-    ({ listeningId, results }: SaveListeningAttemptInput) => {
-      if (results.length === 0) {
-        return;
-      }
+  const reloadPracticeProgress = useCallback(async () => {
+    if (!isAuthenticated) {
+      setListeningAttempts([]);
+      setSpeakingAttempts([]);
+      setProgressError(null);
+      return;
+    }
 
-      const score = results.filter(
-        (result) => result.isCorrect,
-      ).length;
-
-      setListeningAttempts((prev) => [
-        ...prev,
-        {
-          id: `${Date.now()}-${Math.random()
-            .toString(36)
-            .slice(2, 8)}`,
-          listeningId,
-          score,
-          results,
-          createdAt: new Date().toISOString(),
-        },
+    try {
+      const [listening, speaking] = await Promise.all([
+        getListeningAttempts(),
+        getSpeakingAttempts(),
       ]);
-    },
-    [],
-  );
+      setListeningAttempts(listening);
+      setSpeakingAttempts(speaking);
+      setProgressError(null);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to load practice progress';
+      setProgressError(message);
+      throw error;
+    }
+  }, [isAuthenticated]);
 
-  const resetListeningProgress = useCallback(() => {
-    setListeningAttempts([]);
+  useEffect(() => {
+    void reloadPracticeProgress().catch((error: unknown) => {
+      console.error('Unable to load practice progress:', error);
+    });
+  }, [reloadPracticeProgress]);
+
+  const saveListeningAttempt = useCallback(async (
+    listeningId: string,
+    results: { questionIndex: number; answer: string }[],
+  ) => {
+    const attempt = await submitListeningAttemptAPI(listeningId, results);
+    const summary: ListeningAttemptSummary = {
+      id: attempt.id,
+      listeningId: attempt.listeningId,
+      title: attempt.title,
+      score: attempt.score,
+      totalQuestions: attempt.totalQuestions,
+      accuracy: attempt.accuracy,
+      createdAt: attempt.createdAt,
+    };
+    setListeningAttempts((previous) => [summary, ...previous]);
+    setProgressError(null);
+    return attempt;
+  }, []);
+
+  const saveSpeakingAttempt = useCallback(async (
+    speakingId: string,
+    audioUri?: string,
+    skipAI = false,
+  ) => {
+    const attempt = await submitSpeakingAttemptAPI(speakingId, audioUri, skipAI);
+    const summary: SpeakingAttemptSummary = {
+      id: attempt.id,
+      speakingId: attempt.speakingId,
+      title: attempt.title,
+      score: attempt.score,
+      aiScored: attempt.aiScored,
+      createdAt: attempt.createdAt,
+    };
+    setSpeakingAttempts((previous) => [summary, ...previous]);
+    setProgressError(null);
+    return attempt;
   }, []);
 
   const value = useMemo(
     () => ({
       listeningAttempts,
+      speakingAttempts,
+      progressError,
+      reloadPracticeProgress,
       saveListeningAttempt,
-      resetListeningProgress,
+      saveSpeakingAttempt,
     }),
     [
       listeningAttempts,
+      speakingAttempts,
+      progressError,
+      reloadPracticeProgress,
       saveListeningAttempt,
-      resetListeningProgress,
+      saveSpeakingAttempt,
     ],
   );
 

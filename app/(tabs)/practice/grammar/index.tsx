@@ -13,10 +13,9 @@ import { colors, radius, spacing, typography } from '@/constants/theme';
 // import { grammarData, type Grammar } from '@/data/grammar';
 import { useGrammar } from '@/context/grammar-context';
 import { useGrammarProgress } from '@/context/grammar-progress-context';
-import { Grammar } from '@/data/grammar';
 
 export default function GrammarListScreen() {
-  const {grammars, isLoading, error} = useGrammar()
+  const { grammars, isLoading, error } = useGrammar();
   const { isLearned, learnedCount } = useGrammarProgress();
   // console.log(grammars)
   // console.log('////////////////')
@@ -94,7 +93,7 @@ export default function GrammarListScreen() {
         showsVerticalScrollIndicator={false}
         ListEmptyComponent={
           <Text style={styles.emptyText}>
-            No grammar lessons yet: {error}
+            {isLoading ? 'Loading grammar lessons...' : error || 'No grammar lessons yet.'}
           </Text>
         }
       />

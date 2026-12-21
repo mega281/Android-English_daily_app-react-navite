@@ -371,6 +371,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     try {
+      await API_AUTH.logout();
+    } catch (error) {
+      console.warn('Unable to revoke the server session:', error);
+    }
+
+    try {
       const { GoogleSignin } = await import(
         '@react-native-google-signin/google-signin'
       );

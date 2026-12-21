@@ -1,7 +1,7 @@
 import { API, APIError } from './index';
 
 
-export type VocabularyLevel = 'A1' | 'A2' | 'B1' | 'B2';
+export type VocabularyLevel = 'A1' | 'A2' | 'B1' | 'B2' | 'C1';
 
 export type PartOfSpeech =
   | 'noun'
@@ -44,21 +44,40 @@ export type Vocabulary = {
 type VocabularyApiGroup = string | { _id: string };
 
 type VocabularyApiData = Omit<Vocabulary, 'id' | 'groups'> & {
-    _id: string;
+    _id?: string;
+    id?: string;
     groups: VocabularyApiGroup[];
 };
 
 type VocabularyApiResponse = {
     success: boolean;
-    data: VocabularyApiData | VocabularyApiData[];
+    data: VocabularyApiData | VocabularyApiData[] | {
+        items: VocabularyApiData[];
+        total: number;
+        limit: number;
+        offset: number;
+        hasMore: boolean;
+    };
+};
+
+export type VocabularyPage = {
+    items: Vocabulary[];
+    total: number;
+    limit: number;
+    offset: number;
+    hasMore: boolean;
 };
 
 const normalizeVocabulary = (data: VocabularyApiData): Vocabulary => {
-    const { _id, groups, ...vocabulary } = data;
+    const { _id, id, groups, ...vocabulary } = data;
+    const vocabularyId = id ?? _id;
+    if (!vocabularyId) {
+        throw new Error('Vocabulary response is missing an id');
+    }
 
     return {
         ...vocabulary,
-        id: _id,
+        id: vocabularyId,
         groups: groups.map((group) =>
             typeof group === 'string' ? group : group._id,
         ),
@@ -69,27 +88,32 @@ const normalizeVocabulary = (data: VocabularyApiData): Vocabulary => {
 // Vocabulary API Functions - Với async/await + error handling
 // ============================================================================
 export const API_VOCABULARY = {
-    // Lấy tất cả từ vựng
-    // getAllVocabulary
-    GET_ALL: async (): Promise<Vocabulary[]> => {
+    GET_PAGE: async (limit = 20, offset = 0): Promise<VocabularyPage> => {
         const response = await API<VocabularyApiResponse>(
             'get',
-            '/vocabulary',
+            `/vocabulary?limit=${limit}&offset=${offset}`,
         );
-        // console.log(response.data)
-        return Array.isArray(response.data)
-            ? response.data.map(normalizeVocabulary)
-            : [normalizeVocabulary(response.data)];
+        if (Array.isArray(response.data) || !('items' in response.data)) {
+            throw new Error('Vocabulary page response is invalid');
+        }
+        return {
+            ...response.data,
+            items: response.data.items.map(normalizeVocabulary),
+        };
+    },
+
+    GET_ALL: async (): Promise<Vocabulary[]> => {
+        return (await API_VOCABULARY.GET_PAGE()).items;
     },
 
 
     // Lấy một từ vựng theo ID
     // getVocabularyById   
     GET: async (id: string): Promise<Vocabulary> => {
-        const response = (await API<VocabularyApiResponse>(
+        const response = await API<VocabularyApiResponse>(
             'get',
             `/vocabulary/${encodeURIComponent(id)}`,
-        )) as VocabularyApiResponse;
+        );
 
         const payload = response.data;
 
@@ -101,6 +125,9 @@ export const API_VOCABULARY = {
             return normalizeVocabulary(payload[0]);
         }
 
+        if ('items' in payload) {
+            throw new Error('Vocabulary detail response is invalid');
+        }
         return normalizeVocabulary(payload);
     },
     

@@ -11,11 +11,11 @@ import {
 import { useAuth } from '@/context/auth-context';
 import {
   API_GRAMMAR,
-  type Grammar,
+  type GrammarSummary,
 } from '@/services/grammar-API';
 
 type GrammarContextType = {
-  grammars: Grammar[];
+  grammars: GrammarSummary[];
   isLoading: boolean;
   error: string | null;
   reload: () => Promise<void>;
@@ -40,7 +40,7 @@ export function GrammarProvider({
   children,
 }: GrammarProviderProps) {
   const { isAuthenticated, isLoading: isAuthLoading } = useAuth();
-  const [Grammars, setGrammars] = useState<Grammar[]>([]);
+  const [Grammars, setGrammars] = useState<GrammarSummary[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 //   const [learnedGrammarIds, setLearnedGrammarIds] = useState<

@@ -18,43 +18,69 @@ import { colors, radius, spacing, typography } from '@/constants/theme';
 // import { grammarData } from '@/data/grammar';
 import { useGrammarProgress } from '@/context/grammar-progress-context';
 
-import type { Grammar } from '@/services/grammar-API';
+import { API_GRAMMAR, type Grammar } from '@/services/grammar-API';
 
 import { useGrammar } from '@/context/grammar-context';
-import { API_GRAMMAR } from '@/services/grammar-API';
 
 
 export default function GrammarDetailScreen() {
-  // const [isLoading, setIsLoading] = useState(true);
-  // const [error, setError] = useState<string | null>(null);
-  const {grammars} = useGrammar()
+  const { grammars: grammarSummaries } = useGrammar();
 
   const { id } = useLocalSearchParams<{ id: string }>();
 
-  const grammar = grammars.find((item) => item.id === id);
+  const [grammar, setGrammar] = useState<Grammar | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadGrammar = async () => {
+      setIsLoading(true);
+      setError(null);
+      try {
+        const detail = await API_GRAMMAR.GET(id);
+        if (!cancelled) {
+          setGrammar(detail);
+        }
+      } catch (loadError) {
+        if (!cancelled) {
+          setGrammar(null);
+          setError(loadError instanceof Error ? loadError.message : 'Unable to load grammar.');
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoading(false);
+        }
+      }
+    };
+
+    void loadGrammar();
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
 
   const { isLearned, markAsLearned } = useGrammarProgress();
 
   // Previous/Next di chuyển theo thứ tự gốc của grammarData — ổn định
   // khi mark as learned (cùng pattern với Vocabulary detail).
-  const currentIndex = grammars.findIndex(
-    (item) => item.id === grammar?.id
-  );
+  const currentIndex = grammarSummaries.findIndex((item) => item.id === id);
 
   const previousGrammar =
-    currentIndex > 0 ? grammars[currentIndex - 1] : null;
+    currentIndex > 0 ? grammarSummaries[currentIndex - 1] : null;
 
   const nextGrammar =
-    currentIndex >= 0 && currentIndex < grammars.length - 1
-      ? grammars[currentIndex + 1]
+    currentIndex >= 0 && currentIndex < grammarSummaries.length - 1
+      ? grammarSummaries[currentIndex + 1]
       : null;
 
-  if (!grammar) {
+  if (isLoading || !grammar) {
     return (
       <Screen>
         <View style={styles.notFound}>
           <Text style={styles.notFoundTitle}>
-            Grammar not found 
+            {isLoading ? 'Loading grammar...' : error || 'Grammar not found'}
           </Text>
 
           <Pressable

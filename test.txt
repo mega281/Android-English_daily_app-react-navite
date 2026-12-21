@@ -1,3 +1,6 @@
+ARCHIVED: Historical MongoDB architecture notes, superseded by the MySQL migration.
+Do not treat MongoDB/Mongoose references below as current implementation guidance.
+
 ================================================================================
 BÁO CÁO PHÂN TÍCH KIẾN TRÚC FRONTEND (english-daily-frontend-android)
 Trọng tâm: thư mục context/ — đối chiếu nguyên tắc "CONTENT và PROGRESS tách riêng"

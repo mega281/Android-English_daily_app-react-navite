@@ -1,5 +1,5 @@
 // ============================================================================
-// Mirror của: testDB/content_db.ts → ttsVoiceSchema (Mongoose / MongoDB)
+// Seed/content type for TTS voice records stored by the backend.
 //
 // Hiện chưa có dữ liệu tĩnh vì danh sách voice phụ thuộc từng thiết bị
 // (Speech.getAvailableVoicesAsync). Khi có backend, danh sách TTSVoice

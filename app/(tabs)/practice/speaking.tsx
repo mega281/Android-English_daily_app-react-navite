@@ -27,13 +27,18 @@ import {
 } from 'expo-audio';
 
 import { Screen } from '@/components/screen';
+import { usePracticeProgress } from '@/context/practice-progress-context';
 import {
   colors,
   radius,
   spacing,
   typography,
 } from '@/constants/theme';
-import { speakingData as speakingPrompts } from '@/data/speaking';
+import {
+  getSpeakingPrompts,
+  type SpeakingAttempt,
+  type SpeakingPrompt,
+} from '@/services/practice-API';
 
 function formatDuration(milliseconds: number) {
   const totalSeconds = Math.floor(milliseconds / 1000);
@@ -44,6 +49,11 @@ function formatDuration(milliseconds: number) {
 }
 
 export default function SpeakingScreen() {
+  const { saveSpeakingAttempt } = usePracticeProgress();
+  const [speakingPrompts, setSpeakingPrompts] = useState<SpeakingPrompt[]>([]);
+  const [aiAvailable, setAiAvailable] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
 
   const [recordingUri, setRecordingUri] =
@@ -53,6 +63,8 @@ export default function SpeakingScreen() {
     useState<string | null>(null);
 
   const [isCompleted, setIsCompleted] = useState(false);
+  const [savedAttempt, setSavedAttempt] = useState<SpeakingAttempt | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const recorder = useAudioRecorder(
     RecordingPresets.HIGH_QUALITY,
@@ -84,8 +96,30 @@ export default function SpeakingScreen() {
         : ((currentIndex + 1) /
             speakingPrompts.length) *
           100,
-    [currentIndex, isCompleted],
+    [currentIndex, isCompleted, speakingPrompts.length],
   );
+
+  useEffect(() => {
+    let active = true;
+    getSpeakingPrompts()
+      .then(({ prompts, aiAvailable: enabled }) => {
+        if (active) {
+          setSpeakingPrompts(prompts);
+          setAiAvailable(enabled);
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setLoadError(error instanceof Error ? error.message : 'Unable to load Speaking prompts.');
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Keep audio cleanup fresh so unmount always sees the latest state
   const audioCleanupRef = useRef<() => void>(() => undefined);
@@ -253,7 +287,7 @@ export default function SpeakingScreen() {
   // --------------------------------------------------
 
   const handleTryAgain = () => {
-    if (isRecording) {
+    if (isRecording || isSubmitting) {
       return;
     }
 
@@ -261,38 +295,50 @@ export default function SpeakingScreen() {
 
     setRecordingUri(null);
     setErrorText(null);
+    setSavedAttempt(null);
   };
 
   // --------------------------------------------------
   // NEXT PROMPT
   // --------------------------------------------------
 
-  const handleNext = async () => {
-    // User must finish recording first
-    if (!hasRecording || isRecording) {
+  const handleNext = async (skipAI = false) => {
+    if (!currentPrompt || isRecording || isSubmitting) {
       return;
     }
 
-    try {
+    if (savedAttempt) {
       player.pause();
-
       setRecordingUri(null);
       setErrorText(null);
-
+      setSavedAttempt(null);
       if (isLastPrompt) {
         setIsCompleted(true);
-
         await setAudioModeAsync({
           allowsRecording: false,
           playsInSilentMode: true,
         });
-
         return;
       }
+      setCurrentIndex((previous) => previous + 1);
+      return;
+    }
 
-      setCurrentIndex((prev) => prev + 1);
+    if (!hasRecording) return;
+    setIsSubmitting(true);
+    try {
+      setErrorText(null);
+      const attempt = await saveSpeakingAttempt(
+        currentPrompt.id,
+        aiAvailable && !skipAI ? recordingUri ?? undefined : undefined,
+        skipAI,
+      );
+      setSavedAttempt(attempt);
     } catch (error) {
-      console.error('Next prompt error:', error);
+      console.error('Save speaking attempt error:', error);
+      setErrorText(error instanceof Error ? error.message : 'Unable to save this Speaking attempt.');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -315,6 +361,7 @@ export default function SpeakingScreen() {
 
       setRecordingUri(null);
       setErrorText(null);
+      setSavedAttempt(null);
       setCurrentIndex(0);
       setIsCompleted(false);
     } catch (error) {
@@ -328,6 +375,23 @@ export default function SpeakingScreen() {
   // --------------------------------------------------
   // UI
   // --------------------------------------------------
+
+  if (isLoading || !currentPrompt) {
+    return (
+      <Screen>
+        <View style={styles.content}>
+          <Text style={styles.subtitle}>
+            {isLoading ? 'Loading Speaking prompts...' : loadError ?? 'No Speaking prompts are available.'}
+          </Text>
+          {loadError && (
+            <Pressable onPress={handleBack} style={styles.practiceAgainButton}>
+              <Text style={styles.practiceAgainButtonText}>Back to Practice</Text>
+            </Pressable>
+          )}
+        </View>
+      </Screen>
+    );
+  }
 
   return (
     <Screen>
@@ -484,9 +548,19 @@ export default function SpeakingScreen() {
                 </Text>
 
                 <Text style={styles.hintText}>
-                  {currentPrompt.hint}
+                  {currentPrompt.hint ?? ''}
                 </Text>
               </View>
+              {currentPrompt.vocabularyHints.length > 0 && (
+                <View style={styles.vocabularyHints}>
+                  <Text style={styles.hintLabel}>Useful vocabulary</Text>
+                  {currentPrompt.vocabularyHints.map((hint) => (
+                    <Text key={hint.id} style={styles.hintText}>
+                      {hint.word} — {hint.meaning}
+                    </Text>
+                  ))}
+                </View>
+              )}
             </View>
 
             {/* RECORDER */}
@@ -650,42 +724,96 @@ export default function SpeakingScreen() {
               </Pressable>
             </View>
 
+            {savedAttempt && (
+              <View style={styles.evaluationCard}>
+                <Text style={styles.evaluationTitle}>
+                  {savedAttempt.aiScored
+                    ? `Speaking score: ${savedAttempt.score}/100`
+                    : 'Attempt saved'}
+                </Text>
+                {savedAttempt.aiScored ? (
+                  <>
+                    <Text style={styles.evaluationText}>
+                      Pronunciation {savedAttempt.pronunciation} · Grammar {savedAttempt.grammar}
+                    </Text>
+                    <Text style={styles.evaluationText}>
+                      Fluency {savedAttempt.fluency} · Vocabulary {savedAttempt.vocabulary}
+                    </Text>
+                    {savedAttempt.transcript && (
+                      <Text style={styles.evaluationText}>
+                        Transcript: {savedAttempt.transcript}
+                      </Text>
+                    )}
+                    {savedAttempt.feedback?.map((feedback, index) => (
+                      <Text key={`${index}-${feedback}`} style={styles.evaluationText}>
+                        • {feedback}
+                      </Text>
+                    ))}
+                  </>
+                ) : (
+                  <Text style={styles.evaluationText}>
+                    {aiAvailable
+                      ? 'AI scoring was skipped. Your practice attempt has been saved.'
+                      : 'AI scoring is not configured. Your practice attempt has been saved.'}
+                  </Text>
+                )}
+              </View>
+            )}
+
             {/* NEXT */}
 
             <Pressable
-              onPress={handleNext}
-              disabled={!hasRecording || isRecording}
+              onPress={() => handleNext()}
+              disabled={(!hasRecording && !savedAttempt) || isRecording || isSubmitting}
               style={({ pressed }) => [
                 styles.nextButton,
-                (!hasRecording || isRecording) &&
+                ((!hasRecording && !savedAttempt) || isRecording || isSubmitting) &&
                   styles.nextButtonDisabled,
                 pressed &&
-                  hasRecording &&
+                  (hasRecording || savedAttempt) &&
                   !isRecording &&
+                  !isSubmitting &&
                   styles.pressed,
               ]}
             >
               <Text
                 style={[
                   styles.nextButtonText,
-                  (!hasRecording || isRecording) &&
+                  ((!hasRecording && !savedAttempt) || isRecording || isSubmitting) &&
                     styles.nextButtonTextDisabled,
                 ]}
               >
-                {isLastPrompt
-                  ? 'Finish practice'
-                  : 'Next prompt'}
+                {isSubmitting
+                  ? 'Saving attempt...'
+                  : savedAttempt
+                    ? isLastPrompt
+                      ? 'Finish practice'
+                      : 'Next prompt'
+                    : aiAvailable
+                      ? 'Save & evaluate'
+                      : 'Save attempt'}
               </Text>
 
               <ArrowRight
                 size={20}
                 color={
-                  hasRecording && !isRecording
+                  (hasRecording || savedAttempt) && !isRecording && !isSubmitting
                     ? colors.white
                     : colors.textDisabled
                 }
               />
             </Pressable>
+            {errorText && aiAvailable && !savedAttempt && (
+              <Pressable
+                onPress={() => handleNext(true)}
+                disabled={isSubmitting || !hasRecording}
+                style={styles.practiceAgainButton}
+              >
+                <Text style={styles.practiceAgainButtonText}>
+                  Save without AI scoring
+                </Text>
+              </Pressable>
+            )}
           </>
         )}
       </ScrollView>
@@ -821,6 +949,13 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
 
+  vocabularyHints: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.small,
+    padding: spacing.md,
+    marginTop: spacing.sm,
+  },
+
   recorderCard: {
     backgroundColor: colors.surface,
     borderRadius: radius.card,
@@ -888,6 +1023,25 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: spacing.sm,
     marginBottom: spacing.md,
+  },
+
+  evaluationCard: {
+    backgroundColor: colors.primaryLight,
+    borderRadius: radius.card,
+    padding: spacing.md,
+    marginBottom: spacing.md,
+  },
+
+  evaluationTitle: {
+    ...typography.bodyMedium,
+    color: colors.primary,
+    marginBottom: spacing.sm,
+  },
+
+  evaluationText: {
+    ...typography.caption,
+    color: colors.text,
+    marginBottom: spacing.xs,
   },
 
   secondaryButton: {

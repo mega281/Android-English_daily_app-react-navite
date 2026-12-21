@@ -11,6 +11,7 @@ import {
 import { useVocabulary } from '@/context/vocabulary-context';
 import { useAuth } from '@/context/auth-context';
 import { API_VOCABULARY_PROGRESS } from '@/services/progress/vocabulary-progress-API';
+import type { VocabularyLevelProgress } from '@/services/progress/vocabulary-progress-API';
 
 type VocabularyProgressContextType = {
   learnedVocabularyIds: string[];
@@ -20,6 +21,7 @@ type VocabularyProgressContextType = {
   unlearnedCount: number;
   totalCount: number;
   progress: number;
+  levelStats: VocabularyLevelProgress[];
 };
 
 const VocabularyProgressContext = createContext<
@@ -33,14 +35,33 @@ type VocabularyProgressProviderProps = {
 export function VocabularyProgressProvider({
   children,
 }: VocabularyProgressProviderProps) {
-  const { vocabularies } = useVocabulary();
+  const { totalVocabularyCount } = useVocabulary();
   const { progress: authProgress } = useAuth();
   const [learnedVocabularyIds, setLearnedVocabularyIds] = useState<
     string[]
   >([]);
+  const [levelStats, setLevelStats] = useState<VocabularyLevelProgress[]>([]);
 
   useEffect(() => {
     setLearnedVocabularyIds(authProgress?.vocabulary.isLearned ?? []);
+  }, [authProgress]);
+
+  useEffect(() => {
+    let active = true;
+    if (!authProgress) {
+      setLevelStats([]);
+      return;
+    }
+    void API_VOCABULARY_PROGRESS.GET_LEVEL_STATS()
+      .then((stats) => {
+        if (active) setLevelStats(stats);
+      })
+      .catch((error) => {
+        console.error('Failed to load vocabulary progress by level:', error);
+      });
+    return () => {
+      active = false;
+    };
   }, [authProgress]);
 
   const markAsLearned = useCallback((id: string) => {
@@ -52,6 +73,7 @@ export function VocabularyProgressProvider({
       .then(async () => {
         const updatedIds = await API_VOCABULARY_PROGRESS.GET_ALL();
         setLearnedVocabularyIds(updatedIds);
+        setLevelStats(await API_VOCABULARY_PROGRESS.GET_LEVEL_STATS());
       })
       .catch((error) => {
         console.error('Failed to mark vocabulary as learned:', error);
@@ -63,10 +85,8 @@ export function VocabularyProgressProvider({
     [learnedVocabularyIds],
   );
 
-  const totalCount = vocabularies.length;
-  const learnedCount = learnedVocabularyIds.filter((id) =>
-    vocabularies.some((item) => item.id === id),
-  ).length;
+  const totalCount = totalVocabularyCount;
+  const learnedCount = learnedVocabularyIds.length;
   const unlearnedCount = totalCount - learnedCount;
   const progress = totalCount === 0 ? 0 : learnedCount / totalCount;
 
@@ -79,6 +99,7 @@ export function VocabularyProgressProvider({
       unlearnedCount,
       totalCount,
       progress,
+      levelStats,
     }),
     [
       learnedVocabularyIds,
@@ -88,6 +109,7 @@ export function VocabularyProgressProvider({
       unlearnedCount,
       totalCount,
       progress,
+      levelStats,
     ],
   );
 

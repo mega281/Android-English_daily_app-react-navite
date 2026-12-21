@@ -1,5 +1,5 @@
 // ============================================================================
-// Mirror của: testDB/user_db.ts → userSchema (Mongoose / MongoDB)
+// Frontend user shape returned by the MySQL-backed REST API.
 //
 // Chưa dùng trong UI (chưa có màn hình profile/auth). Type này giữ để
 // đồng bộ với thiết kế backend, sẽ dùng khi có màn hình người dùng.

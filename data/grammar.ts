@@ -1,5 +1,5 @@
 // ============================================================================
-// Mirror của: testDB/content_db.ts → grammarSchema (Mongoose / MongoDB)
+// Nguồn seed content Grammar cho backend MySQL.
 // Đây là nguồn chuẩn cho cấu trúc dữ liệu khi chuyển sang backend.
 // ============================================================================
 
